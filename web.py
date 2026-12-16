@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from main import _SOURCE_DESC  # noqa: E402  —— 复用命令行里的数据源说明
-from src.collectors import SOURCES, SampleCollector  # noqa: E402
+from src.collectors import SOURCES  # noqa: E402
 from src.pipeline import DEFAULT_OUT, run, run_followup  # noqa: E402
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -95,11 +95,12 @@ def _safe_llm_cfg(cfg: dict) -> dict:
 
 
 def _meta() -> dict:
+    # 不内置演示案例；数据源只在网页里暴露真实联网源（sample 是内置案例数据，故隐藏）
+    sources = [s for s in SOURCES if s != "sample"]
     return {
-        "cases": _sample_cases(),
         "industries": _INDUSTRIES,
         "topics": _TOPIC_PRESETS,
-        "sources": [{"key": s, "desc": _SOURCE_DESC.get(s, "")} for s in SOURCES],
+        "sources": [{"key": s, "desc": _SOURCE_DESC.get(s, "")} for s in sources],
         "default_source": "all",
         "llm": _safe_llm_cfg(_load_config()),
     }
@@ -107,7 +108,7 @@ def _meta() -> dict:
 
 # ---------------------------------------------------------------------------
 # 工具化输入：把自由文本尽量改为"选项"，降低使用门槛、强化工具属性。
-# 行业与话题均提供预设可选；内置演示案例仍可一键选中。
+# 行业与话题均提供预设可选。
 # ---------------------------------------------------------------------------
 _INDUSTRIES = [
     "新能源汽车", "锂电池", "光伏", "储能", "半导体", "人工智能", "算力",
@@ -118,21 +119,6 @@ _TOPIC_PRESETS = [
     "政策支持 补贴", "补贴退坡", "产能过剩", "价格战 亏损", "技术突破 量产",
     "销量增长 出海", "业绩超预期", "评级下调 减持", "监管处罚 风险", "订单饱满",
 ]
-
-
-def _sample_cases() -> list[dict]:
-    """内置演示案例：返回 [{key, label}]，label 取数据集里的实体显示名。"""
-    sc = SampleCollector()
-    out: list[dict] = []
-    for key in sc.available():
-        label = key
-        try:
-            with open(os.path.join(sc.data_dir, f"{key}.json"), "r", encoding="utf-8") as fh:
-                label = json.load(fh).get("entity", key)
-        except (ValueError, OSError):
-            pass
-        out.append({"key": key, "label": label})
-    return out
 
 
 class Handler(BaseHTTPRequestHandler):

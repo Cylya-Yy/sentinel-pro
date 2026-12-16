@@ -10,7 +10,7 @@ const labelOf = (v) => (v >= 0.25 ? "正面" : v <= -0.25 ? "负面" : "中性")
 const pct = (v) => (v * 100).toFixed(0) + "%";
 const safeName = (s) => String(s || "report").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60);
 
-let META = { sources: [], cases: [] };
+let META = { sources: [], industries: [], topics: [] };
 let CURRENT = { entity: "", source: "all", recent_days: 30 };
 let OVERALL = null;           // 整体报告数据，用于「进一步讨论」时做情绪对比
 let FOLLOWUP_HISTORY = [];    // 已追问过的话题列表（便于切换回看）
@@ -28,18 +28,15 @@ async function loadMeta() {
   sel.addEventListener("change", updateHint);
   updateHint();
 
-  // 目标行业 / 内置案例：改为下拉选项（强化工具属性，避免自由文本出错）
-  const caseOpts = (META.cases || [])
-    .map((c) => `<option value="${esc(c.key)}" data-kind="case">${esc(c.label)}</option>`)
-    .join("");
+  // 目标行业：下拉选项（强化工具属性，避免自由文本出错）
   const indOpts = (META.industries || [])
-    .map((x) => `<option value="${esc(x)}" data-kind="industry">${esc(x)}</option>`)
+    .map((x) => `<option value="${esc(x)}">${esc(x)}</option>`)
     .join("");
-  $("#entity").innerHTML =
-    (caseOpts ? `<optgroup label="内置演示案例">${caseOpts}</optgroup>` : "") +
-    (indOpts ? `<optgroup label="常见行业">${indOpts}</optgroup>` : "");
-  $("#entity").addEventListener("change", onEntityChange);
-  onEntityChange();
+  $("#entity").innerHTML = indOpts
+    ? `<optgroup label="常见行业">${indOpts}</optgroup>`
+    : "";
+  $("#entity").addEventListener("change", updateHint);
+  updateHint();
 
   // 快捷选项：常见行业一键切换
   const examples = (META.industries || []).slice(0, 6);
@@ -51,7 +48,7 @@ async function loadMeta() {
       const opt = [...$("#entity").options].find((o) => o.value === b.dataset.entity);
       if (opt) {
         $("#entity").value = b.dataset.entity;
-        onEntityChange();
+        updateHint();
       }
       run();
     })
@@ -63,19 +60,6 @@ async function loadMeta() {
     .join("");
 
   renderLlm(META.llm || {});
-}
-
-/* 目标切换时自动匹配数据源：内置案例→sample；行业→若原为 sample 则改 all */
-function onEntityChange() {
-  const opt = $("#entity").selectedOptions[0];
-  const kind = opt ? opt.dataset.kind : "";
-  const src = $("#source");
-  if (kind === "case" && src.value !== "sample") {
-    src.value = "sample";
-  } else if (kind === "industry" && src.value === "sample") {
-    src.value = "all";
-  }
-  updateHint();
 }
 
 /* 确保话题选项存在后再选中（报告提炼出的新话题可能不在预设里） */
