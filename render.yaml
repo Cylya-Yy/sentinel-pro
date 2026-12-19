@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: sentinel-pro
+    name: sentinel-pro-cylya
     runtime: docker
     plan: free
     region: singapore
