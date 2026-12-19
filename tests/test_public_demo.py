@@ -25,6 +25,7 @@ class PublicDemoTests(unittest.TestCase):
         handler = SimpleNamespace(
             headers={},
             client_address=("203.0.113.8", 12345),
+            _is_loopback=lambda: False,
         )
         with patch.dict(os.environ, {"SENTINEL_PUBLIC_DEMO": "true"}, clear=False):
             os.environ.pop("SENTINEL_ADMIN_TOKEN", None)
