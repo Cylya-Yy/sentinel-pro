@@ -703,7 +703,7 @@ function renderEvidence(items) {
           <span class="tag">${esc(p.platform || "")}</span>
           <span>${esc(p.author || "")}</span>
           <span>${esc((p.timestamp || "").slice(0, 16).replace("T", " "))}</span>
-          <span>👍 ${p.likes || 0} · 💬 ${p.comments || 0}</span>
+          <span>👍 ${p.likes || 0} · 💬 ${p.comments || 0}${p.heat_index ? ` · 热度 ${p.heat_index}` : ""}</span>
           <span class="${cls}-text">${sent}</span>${link}
         </div>
         ${signals || kw ? `<div class="c-tags">${signals}${kw}</div>` : ""}

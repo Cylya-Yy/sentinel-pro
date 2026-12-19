@@ -4,6 +4,7 @@ import unittest
 from src.agent import plan_queries
 from src.models import AnalyzedPost, Post
 from src.scorer import _compose_verdict, _consensus
+from src.pipeline import normalize_engagement
 
 
 def item(text: str, score: float, signals=None, platform="tieba", day="2026-12-18") -> AnalyzedPost:
@@ -36,6 +37,17 @@ class EvidenceSemanticsTests(unittest.TestCase):
         self.assertEqual(post.engagement, 0)
         self.assertEqual(post.evidence_type, "trend")
         self.assertEqual(post.engagement_kind, "none")
+
+    def test_engagement_is_normalized_within_each_platform(self):
+        posts = [
+            Post(id="a", platform="guba", author="", content="a", timestamp="", likes=10),
+            Post(id="b", platform="guba", author="", content="b", timestamp="", likes=100),
+            Post(id="c", platform="guba", author="", content="c", timestamp="", likes=1000),
+            Post(id="m", platform="news", author="", content="media", timestamp="", likes=500000),
+        ]
+        normalize_engagement(posts)
+        self.assertEqual([p.engagement_score for p in posts[:3]], [0.0, 0.5, 1.0])
+        self.assertEqual(posts[3].engagement_score, 0.5)
 
     def test_media_and_community_evidence_are_separated(self):
         media = Post(id="n", platform="news", author="媒体", content="报道", timestamp="")

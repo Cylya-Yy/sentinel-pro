@@ -24,6 +24,7 @@ class Post:
     evidence_type: str = "auto"  # user_discussion / professional_discussion / media / trend
     engagement_kind: str = "auto"  # count / none / heat_index
     heat_index: int = 0  # 平台热度指标，仅展示，不参与跨平台互动权重
+    engagement_score: float = 0.5  # 本平台内互动分位数，跨平台可比较（0~1）
 
     def __post_init__(self) -> None:
         if self.evidence_type == "auto":

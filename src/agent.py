@@ -8,7 +8,7 @@ from typing import Any
 from .analyzer import LLMAnalyzer, build_analyzer
 from .collectors import build_collector
 from .models import AnalyzedPost, Post
-from .pipeline import clean_posts, filter_noise, filter_recent, filter_topic
+from .pipeline import clean_posts, filter_noise, filter_recent, filter_topic, normalize_engagement
 from .scorer import build_report, _dominant_terms
 
 _PLATFORM_SOURCE = {
@@ -101,6 +101,7 @@ def run_investigation(
                         collected.append(post)
             except Exception as exc:  # one source failure must not abort the investigation
                 failures[src] = str(exc)[:160]
+        normalize_engagement(collected)
         if not collected:
             results.append({
                 **item, "sample_count": 0, "sentiment_index": None,
@@ -121,7 +122,7 @@ def run_investigation(
                 "sentiment": a.sentiment, "rationale": a.rationale, "url": a.post.url,
             } for a in rows[:3]]
         positive = sorted((a for a in judged if a.sentiment >= 0.25),
-                          key=lambda a: a.post.engagement, reverse=True)
+                          key=lambda a: a.post.engagement_score, reverse=True)
         negative = sorted((a for a in judged if a.sentiment <= -0.25),
                           key=lambda a: a.post.engagement, reverse=True)
         neutral = sum(1 for a in judged if -0.25 < a.sentiment < 0.25)

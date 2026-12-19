@@ -32,7 +32,7 @@ def _weight(ap: AnalyzedPost) -> float:
     """跨平台保守权重：只使用真实互动计数并对数压缩，防止单一平台支配指数。"""
     if getattr(ap.post, "engagement_kind", "count") != "count":
         return 1.0
-    return 1.0 + min(1.0, math.log1p(max(0, ap.post.engagement)) / 12.0)
+    return 1.0 + max(0.0, min(1.0, float(getattr(ap.post, "engagement_score", 0.5))))
 
 
 def _sentiment_index(items: list[AnalyzedPost]) -> float:
@@ -58,7 +58,7 @@ def _signal_stats(analyzed: list[AnalyzedPost]) -> list[SignalStat]:
             continue
         weighted = sum(_weight(a) for a in hit)
         avg_sent = sum(a.sentiment * _weight(a) for a in hit) / weighted
-        top = sorted(hit, key=lambda a: a.post.engagement, reverse=True)[:3]
+        top = sorted(hit, key=lambda a: a.post.engagement_score, reverse=True)[:3]
         stats.append(SignalStat(
             key=key,
             name=meta["name"],
