@@ -74,10 +74,7 @@ def _accuracy_lines(basis: dict) -> list[str]:
         base_gold = f"{bg.get('sign_accuracy', 0):.1%}（{bg.get('correct', 0)}/{bg.get('size', 0)}）"
         base_ho = (f"{bh.get('sign_accuracy', 0):.1%}（{bh.get('correct', 0)}/{bh.get('size', 0)}）"
                    if bh else "—")
-        lines.append(f"> **第三方对照基线（{base.get('name', 'SnowNLP')}）**：SnowNLP 是 GitHub 上星标最高的"
-                     "中文情感库之一，已整包内置；但其模型基于**电商评论语料**训练，未覆盖"
-                     "金融/行业语境（政策解读、资本动作、反讽、权威接触等），因此在同一基准集上明显落后——"
-                     "这正是本项目「内置对照基线 + 自研可解释引擎」的核心理由。")
+        lines.append(f"> **第三方对照基线（{base.get('name', 'SnowNLP')}）**：该对照仅用于展示本项目内部自建语料上的相对表现。不同模型的训练数据、标签定义与适用领域可能不同，不能据此推断其在所有真实任务中都较差。")
         lines.append("")
         lines.append("| 引擎 | 基准集方向准确率 | 留出集方向准确率 |")
         lines.append("| --- | --- | --- |")
