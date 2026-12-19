@@ -649,7 +649,7 @@ function renderSourceAudit(audit) {
     : "<li>无可用明细</li>";
   return "<div class=\"grid\">" +
     metric("采集后样本", audit.raw_count == null ? "—" : audit.raw_count + " 条", "去重前成功采集量") +
-    metric("剔除重复", audit.duplicates_removed == null ? "—" : audit.duplicates_removed + " 条", "跨源完全重复文本") +
+    metric("剔除重复", audit.duplicates_removed == null ? "—" : audit.duplicates_removed + " 条", "跨源完全或高度相似文本") +
     metric("明确立场", audit.directional_count == null ? "—" : audit.directional_count + " 条", "正面或负面样本") +
     "</div><div class=\"acc-grid\"><div><h4>平台分布</h4><ul>" + rows(platforms) +
     "</ul></div><div><h4>讨论类型</h4><ul>" + rows(types) +
@@ -744,7 +744,7 @@ function renderAccuracy(basis) {
     ? metric(
         "对照基线 SnowNLP",
         pct(bg.sign_accuracy || 0),
-        `${bg.correct || 0}/${bg.size} · 星标最高中文情感库`,
+        `${bg.correct || 0}/${bg.size} · 开源中文情感对照库`,
         ""
       )
     : "";
@@ -806,9 +806,7 @@ function renderAccuracy(basis) {
                 <td>${pct(bg.sign_accuracy || 0)}（${bg.correct || 0}/${bg.size}）</td><td>${baseHo}</td></tr>
           </tbody>
         </table>
-        <p class="hint">SnowNLP 是 GitHub 上星标最高的中文情感库之一（已整包内置、离线运行），
-          但其模型基于<b>电商评论语料</b>训练，未覆盖金融/行业语境（政策解读、资本动作、反讽、权威接触），
-          故在同一基准集上明显落后——这正是本项目「内置对照基线 + 自研可解释引擎」的理由。</p>
+        <p class="hint">该对照仅用于展示本项目内部自建语料上的相对表现。不同模型的训练数据、标签定义与适用领域可能不同，不能据此推断其在所有真实任务中都较差。</p>
       </div>`
     : "";
 
