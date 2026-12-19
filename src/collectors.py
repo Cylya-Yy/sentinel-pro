@@ -824,6 +824,7 @@ class MultiCollector(Collector):
     def fetch(self, entity: str) -> tuple[str, list[Post]]:
         merged: list[Post] = []
         seen: set[str] = set()
+        signatures: list[tuple[str, set[str]]] = []
         targets = [s for s in self.sources if s != "search"]   # search 需专用配置，跳过
 
         with ThreadPoolExecutor(max_workers=max(1, min(self.max_workers, len(targets) or 1))) as ex:
@@ -846,7 +847,22 @@ class MultiCollector(Collector):
                     if fp in seen:
                         self.duplicates_removed += 1
                         continue
+                    grams = {normalized[i:i + 3] for i in range(len(normalized) - 2)}
+                    near_duplicate = False
+                    if len(normalized) >= 24 and grams:
+                        for old_platform, old_grams in signatures[-500:]:
+                            if old_platform == p.platform or not old_grams:
+                                continue
+                            union = len(grams | old_grams)
+                            if union and len(grams & old_grams) / union >= 0.90:
+                                near_duplicate = True
+                                break
+                    if near_duplicate:
+                        self.duplicates_removed += 1
+                        continue
                     seen.add(fp)
+                    if grams:
+                        signatures.append((p.platform, grams))
                     merged.append(p)
         if not merged:
             detail = "；".join(f"{k}: {v}" for k, v in self.failed.items())

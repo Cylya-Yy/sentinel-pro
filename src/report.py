@@ -143,7 +143,7 @@ def render_markdown(report: Report) -> str:
     lines.append(f"**{_LEVEL_BADGE.get(r.verdict_level, r.verdict_level)}　{r.verdict}**")
     lines.append("")
     lines.append(f"- 情绪指数：**{r.sentiment_index:+.2f}**（区间 -1 ~ +1）　{_bar(r.sentiment_index)}")
-    lines.append(f"- 信号共识度：**{r.consensus:.0%}**（越高表示网友判断越一致）")
+    lines.append(f"- 方向共识度：**{r.consensus:.0%}**（仅在近期明确表达正负立场的讨论中计算；立场样本不足时记为0）")
     lines.append(f"- 证据充分度评分：**{r.confidence:.0%}**（启发式评分，非统计置信度）")
     if r.evidence_quality_note:
         lines.append(f"- 评分口径：{r.evidence_quality_note}")
