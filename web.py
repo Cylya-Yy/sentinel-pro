@@ -204,6 +204,8 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- 路由 ----------
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
+        if path == "/health":
+            return self._send_json({"ok": True, "service": "sentinel-pro"})
         if path == "/api/meta":
             return self._send_json(_meta())
         if path in _STATIC:
