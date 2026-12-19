@@ -128,6 +128,20 @@ python main.py --case evergrande --recent-days 0 --out out   # 演示案例：�
 > 这样"已平安落地"之类的陈年旧事不会影响当前结论，尽调只反映**最新情绪**。
 > 因此对历史演示案例（数据都在 2020–2025）需显式加 `--recent-days 0`。
 
+### 发布为老师可直接访问的公网网址（无需安装或 PowerShell）
+
+本仓库提供 Render Blueprint：访问下方部署入口，登录/注册 Render 并授权连接 GitHub，选择 `Cylya-Yy/sentinel-pro` 仓库后点击 Apply。Render 会读取根目录的 `render.yaml`，自动构建 Docker 镜像并发布 HTTPS 公网网址。
+
+- 部署入口：`https://render.com/deploy?repo=https://github.com/Cylya-Yy/sentinel-pro`
+- 区域：Singapore。
+- 访问方式：部署成功后，Render 会提供 `https://<服务名>.onrender.com` 网址。将该网址发给老师即可，老师只需浏览器打开，不需要安装 Python、下载代码或运行 PowerShell。
+- 公开演示：无需访客令牌；分析、追问和自主调查接口按来源 IP 限流（每 10 分钟最多 5 次）。LLM 管理设置对访客隐藏，管理员令牌由 Render 自动生成。
+- 免费实例限制：连续 15 分钟无访问后会休眠，首次唤醒通常需要约 1 分钟；免费实例文件系统为临时存储，重启/休眠后本地生成文件和手动配置不会保留。该模式适合课堂展示和试用，不适合承诺持续在线的正式生产服务。
+
+Render 官方说明：免费 Web Service 会在空闲 15 分钟后休眠，唤醒约需 1 分钟；Blueprint 支持 Docker 服务、区域、健康检查及自动生成环境变量。详见 [免费实例限制](https://render.com/docs/free)、[Blueprint 配置](https://render.com/docs/blueprint-spec) 和 [健康检查](https://render.com/docs/health-checks)。
+
+如果老师在中国大陆网络环境下无法稳定访问 Render 的 `onrender.com` 域名，建议改部署到国内云服务器；国内云部署需要云账号及服务器资源，但老师仍然只需打开浏览器网址。
+
 ### 同一局域网内访问（Windows）
 
 如果希望从手机、平板或同一 Wi-Fi 下的另一台电脑访问 Sentinel，而不是只在运行服务的电脑上访问：
