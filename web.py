@@ -48,12 +48,18 @@ _RATE_LOCK = threading.Lock()
 _RATE_EVENTS: dict[str, deque] = defaultdict(deque)
 _RATE_WINDOW_SECONDS = 60
 _RATE_MAX_REQUESTS = 20
+_PUBLIC_RATE_WINDOW_SECONDS = 600
+_PUBLIC_RATE_MAX_REQUESTS = 5
 _MAX_BODY_BYTES = 64 * 1024
 _ANALYZE_SLOTS = threading.BoundedSemaphore(3)
 
 # 服务端配置：LLM 语义分析设置。本机读 config.json；密钥也可用环境变量
 # SENTINEL_LLM_API_KEY 注入（避免明文写进文件）。
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+
+
+def _public_demo_enabled() -> bool:
+    return os.environ.get("SENTINEL_PUBLIC_DEMO", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _cache_key(entity: str, source: str, recent_days: int) -> str:
@@ -119,6 +125,7 @@ def _meta() -> dict:
         "sources": [{"key": s, "desc": _SOURCE_DESC.get(s, "")} for s in sources
                     if s != "search" or bool((_load_config().get("search") or {}).get("endpoint"))],
         "default_source": "all",
+        "public_demo": _public_demo_enabled(),
         "llm": _safe_llm_cfg(_load_config()),
     }
 
@@ -164,6 +171,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _authorized(self, scope: str) -> bool:
         env_name = "SENTINEL_ADMIN_TOKEN" if scope == "admin" else "SENTINEL_API_TOKEN"
+        if scope == "api" and _public_demo_enabled():
+            # Public showcase mode: visitors can use analysis without receiving a shared API secret.
+            # Admin configuration remains protected by SENTINEL_ADMIN_TOKEN.
+            return True
         expected = os.environ.get(env_name, "")
         if expected:
             supplied = self.headers.get("X-Admin-Token" if scope == "admin" else "X-API-Token", "")
@@ -172,12 +183,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def _rate_allowed(self) -> bool:
         now = time.monotonic()
-        key = self.client_address[0]
+        public_demo = _public_demo_enabled()
+        # Render terminates public traffic at its proxy and appends the client address to X-Forwarded-For.
+        # Use the right-most address so visitors do not all share the proxy's rate-limit bucket.
+        forwarded = self.headers.get("X-Forwarded-For", "") if public_demo else ""
+        key = (forwarded.split(",")[-1].strip() if forwarded else self.client_address[0])
+        window = _PUBLIC_RATE_WINDOW_SECONDS if public_demo else _RATE_WINDOW_SECONDS
+        maximum = _PUBLIC_RATE_MAX_REQUESTS if public_demo else _RATE_MAX_REQUESTS
         with _RATE_LOCK:
             events = _RATE_EVENTS[key]
-            while events and now - events[0] > _RATE_WINDOW_SECONDS:
+            while events and now - events[0] > window:
                 events.popleft()
-            if len(events) >= _RATE_MAX_REQUESTS:
+            if len(events) >= maximum:
                 return False
             events.append(now)
         return True
@@ -328,8 +345,11 @@ def main() -> int:
         is_loopback = ipaddress.ip_address(args.host).is_loopback
     except ValueError:
         is_loopback = args.host.lower() == "localhost"
-    if not is_loopback and (not os.environ.get("SENTINEL_API_TOKEN") or not os.environ.get("SENTINEL_ADMIN_TOKEN")):
-        ap.error("公网监听必须设置 SENTINEL_API_TOKEN 与 SENTINEL_ADMIN_TOKEN 两个环境变量。")
+    if not is_loopback and (
+        (not os.environ.get("SENTINEL_API_TOKEN") and not _public_demo_enabled())
+        or not os.environ.get("SENTINEL_ADMIN_TOKEN")
+    ):
+        ap.error("公网监听必须设置 SENTINEL_API_TOKEN（公开演示模式除外）与 SENTINEL_ADMIN_TOKEN。")
 
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     shown = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
