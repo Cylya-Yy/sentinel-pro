@@ -215,7 +215,9 @@ class WeiboHotCollector(Collector):
                 author="微博热搜",
                 content=text,
                 timestamp=now,
-                likes=heat,
+                heat_index=heat,
+                engagement_kind="none",
+                evidence_type="trend",
                 url=f"https://s.weibo.com/weibo?q={urllib.parse.quote(word)}",
             ))
         if not posts:
@@ -290,6 +292,9 @@ class GubaCollector(Collector):
         if self.code:
             return self.code
         key = entity.strip()
+        industry_terms = {"半导体", "新能源汽车", "新能源车", "光伏", "储能", "人工智能", "算力", "锂电池", "消费电子", "机器人", "医药", "创新药", "白酒", "银行", "证券", "房地产", "航运", "钢铁", "军工", "家电", "食品饮料"}
+        if key in industry_terms:
+            raise ValueError(f"'{entity}' 是行业名称，不是单一证券。股吧采集按证券代码进行，请指定具体上市公司或在 config.guba.code 中明确指定代码；行业分析请使用贴吧、网页搜索、资讯等来源。")
         if re.fullmatch(r"\d{5,6}|[A-Za-z]{1,6}", key):   # 已是代码
             return key.upper()
         url = (f"{self.SUGGEST_URL}?input={urllib.parse.quote(key)}"
@@ -808,6 +813,9 @@ class MultiCollector(Collector):
         self.sources: list[str] = list(sub.get("sources") or self.DEFAULT_SOURCES)
         self.used: list[str] = []
         self.failed: dict[str, str] = {}
+        self.source_counts: dict[str, int] = {}
+        self.raw_count: int = 0
+        self.duplicates_removed: int = 0
         self.max_workers: int = int(cfg.get("all_workers", 8))
 
     def _fetch_one(self, src: str, entity: str) -> tuple[str, list[Post]]:
@@ -827,9 +835,16 @@ class MultiCollector(Collector):
                     self.failed[src] = str(exc)[:100]
                     continue
                 self.used.append(src)
+                self.source_counts[src] = len(posts)
+                self.raw_count += len(posts)
                 for p in posts:
-                    fp = f"{p.platform}:{p.content[:40]}"
+                    # Normalize full text across platforms; do not treat syndication as independent voices.
+                    normalized = re.sub(r"[\W_]+", "", p.content.lower())
+                    fp = normalized[:500]
+                    if not fp:
+                        continue
                     if fp in seen:
+                        self.duplicates_removed += 1
                         continue
                     seen.add(fp)
                     merged.append(p)

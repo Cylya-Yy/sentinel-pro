@@ -244,6 +244,13 @@ def run(entity: str, source: str = "sample", config: dict[str, Any] | None = Non
 
     used = getattr(collector, "used", None)
     if used:
+        report.source_audit.update({
+            "source_counts": getattr(collector, "source_counts", {}),
+            "raw_count": getattr(collector, "raw_count", len(raw_posts)),
+            "duplicates_removed": getattr(collector, "duplicates_removed", 0),
+            "failed_sources": getattr(collector, "failed", {}),
+        })
+        report.source_audit["collection_coverage_note"] = "多源采集成功与失败情况见本节；平台数量不等于独立证据数量。"
         report.source_detail = " / ".join(used)
         failed = getattr(collector, "failed", {}) or {}
         if failed and verbose:

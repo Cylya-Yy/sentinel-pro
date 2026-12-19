@@ -45,8 +45,7 @@ def _accuracy_lines(basis: dict) -> list[str]:
     f1 = basis.get("macro_f1", 0.0)
     correct = round(acc * size)
     lines: list[str] = []
-    lines.append("> 每次分析都同步给出引擎的**可核对准确率**：在人工标注的中文情绪基准集上"
-                 "现场评测，而非无法验证的自我置信度。")
+    lines.append("> 下列指标是**内部自建语料评测结果**，用于比较版本与发现错误；不能解释为真实互联网语料上的准确率保证。")
     lines.append("")
     lines.append(f"> 基准集：**{basis.get('benchmark', '—')}**，共 **{size}** 条"
                  f"（覆盖正面/中性/负面，并含否定、转折、反讽等难例）。")
@@ -61,10 +60,10 @@ def _accuracy_lines(basis: dict) -> list[str]:
         ho_size = ho.get("size", 0)
         ho_acc = ho.get("sign_accuracy", 0.0)
         ho_correct = ho.get("correct", round(ho_acc * ho_size))
-        lines.append(f"> **留出集（未参与调优，用于检验泛化）：**方向准确率 "
+        lines.append(f"> **内部留出集（未参与调优，样本量有限）：**方向准确率 "
                      f"**{ho_acc:.1%}**（{ho_correct}/{ho_size}），"
                      f"宏平均 F1 **{ho.get('macro_f1', 0):.3f}**。"
-                     "基准集专用于调优与回归，留出集独立检验，避免「只对调优集准」。")
+                     "该结果只说明在这批内部留出样本上的表现，不能外推到所有行业、平台或真实生产数据。")
         lines.append("")
     base = basis.get("baseline") or {}
     if base.get("gold"):
@@ -145,7 +144,14 @@ def render_markdown(report: Report) -> str:
     lines.append("")
     lines.append(f"- 情绪指数：**{r.sentiment_index:+.2f}**（区间 -1 ~ +1）　{_bar(r.sentiment_index)}")
     lines.append(f"- 信号共识度：**{r.consensus:.0%}**（越高表示网友判断越一致）")
-    lines.append(f"- 结论置信度：**{r.confidence:.0%}**")
+    lines.append(f"- 证据充分度评分：**{r.confidence:.0%}**（启发式评分，非统计置信度）")
+    if r.evidence_quality_note:
+        lines.append(f"- 评分口径：{r.evidence_quality_note}")
+    audit = r.source_audit or {}
+    if audit:
+        lines.append("- 来源平台样本：" + "、".join(f"{k} {v}条" for k, v in sorted((audit.get('platform_counts') or {}).items())))
+        lines.append("- 讨论类型：" + "、".join(f"{k} {v}条" for k, v in sorted((audit.get('evidence_type_counts') or {}).items())))
+        lines.append(f"- 明确表达正负立场：{audit.get('directional_count', 0)}条（{audit.get('directional_share', 0):.0%}）")
     conc = r.concentration or {}
     if conc.get("concentrated"):
         lines.append(

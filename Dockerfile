@@ -8,6 +8,9 @@ WORKDIR /app
 COPY main.py web.py requirements.txt ./
 COPY src ./src
 COPY web ./web
+# Runtime benchmark and vendored baseline are required by report generation.
+COPY data/benchmark ./data/benchmark
+COPY vendor ./vendor
 
 # 报告输出目录（容器内可写；如需持久化可在平台侧挂载卷到 /app/data/outputs）
 RUN mkdir -p /app/data/outputs
