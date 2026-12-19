@@ -15,9 +15,14 @@
 from __future__ import annotations
 
 import argparse
+import hmac
+import ipaddress
 import json
 import os
 import sys
+import threading
+import time
+from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -38,6 +43,12 @@ _STATIC = {
 # 进程内缓存：key = "entity|source|recent_days"，value = 已分析帖子列表。
 # 「进一步讨论」复用它，避免每次追问都重新采集+分析（all 源可能要数十秒）。
 _ANALYZED_CACHE: dict[str, list] = {}
+_RATE_LOCK = threading.Lock()
+_RATE_EVENTS: dict[str, deque] = defaultdict(deque)
+_RATE_WINDOW_SECONDS = 60
+_RATE_MAX_REQUESTS = 20
+_MAX_BODY_BYTES = 64 * 1024
+_ANALYZE_SLOTS = threading.BoundedSemaphore(3)
 
 # 服务端配置：LLM 语义分析设置。本机读 config.json；密钥也可用环境变量
 # SENTINEL_LLM_API_KEY 注入（避免明文写进文件）。
@@ -81,6 +92,10 @@ def _save_llm_settings(llm: dict) -> None:
     cfg["llm"] = current
     with open(CONFIG_PATH, "w", encoding="utf-8") as fh:
         json.dump(cfg, fh, ensure_ascii=False, indent=2)
+    try:
+        os.chmod(CONFIG_PATH, 0o600)
+    except OSError:
+        pass
     _ANALYZED_CACHE.clear()  # 配置变更后丢弃旧的分析缓存
 
 
@@ -100,7 +115,8 @@ def _meta() -> dict:
     return {
         "industries": _INDUSTRIES,
         "topics": _TOPIC_PRESETS,
-        "sources": [{"key": s, "desc": _SOURCE_DESC.get(s, "")} for s in sources],
+        "sources": [{"key": s, "desc": _SOURCE_DESC.get(s, "")} for s in sources
+                    if s != "search" or bool((_load_config().get("search") or {}).get("endpoint"))],
         "default_source": "all",
         "llm": _safe_llm_cfg(_load_config()),
     }
@@ -139,6 +155,51 @@ class Handler(BaseHTTPRequestHandler):
         self._send(json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                    "application/json; charset=utf-8", status)
 
+    def _is_loopback(self) -> bool:
+        try:
+            return ipaddress.ip_address(self.client_address[0]).is_loopback
+        except ValueError:
+            return False
+
+    def _authorized(self, scope: str) -> bool:
+        env_name = "SENTINEL_ADMIN_TOKEN" if scope == "admin" else "SENTINEL_API_TOKEN"
+        expected = os.environ.get(env_name, "")
+        if expected:
+            supplied = self.headers.get("X-Admin-Token" if scope == "admin" else "X-API-Token", "")
+            return hmac.compare_digest(supplied, expected)
+        return self._is_loopback()
+
+    def _rate_allowed(self) -> bool:
+        now = time.monotonic()
+        key = self.client_address[0]
+        with _RATE_LOCK:
+            events = _RATE_EVENTS[key]
+            while events and now - events[0] > _RATE_WINDOW_SECONDS:
+                events.popleft()
+            if len(events) >= _RATE_MAX_REQUESTS:
+                return False
+            events.append(now)
+        return True
+
+    def _read_json(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._send_json({"error": "Content-Length 无效"}, 400)
+            return None
+        if length < 0 or length > _MAX_BODY_BYTES:
+            self._send_json({"error": "请求体过大（上限 64KB）"}, 413)
+            return None
+        try:
+            value = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            self._send_json({"error": "请求体不是合法 JSON"}, 400)
+            return None
+        if not isinstance(value, dict):
+            self._send_json({"error": "请求体必须是 JSON 对象"}, 400)
+            return None
+        return value
+
     # ---------- 路由 ----------
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
@@ -155,13 +216,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
-        # LLM 设置：其他机器可在网页里填入自己的 API 并保存
+        # LLM 设置仅限本机管理员或持有管理员令牌的用户。
         if path == "/api/config":
-            length = int(self.headers.get("Content-Length") or 0)
-            try:
-                payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-            except ValueError:
-                return self._send_json({"error": "请求体不是合法 JSON"}, 400)
+            if not self._authorized("admin"):
+                return self._send_json({"error": "无权修改服务器配置；请使用管理员令牌，或在服务器本机访问。"}, 403)
+            payload = self._read_json()
+            if payload is None:
+                return
             llm = payload.get("llm") or {}
             if not isinstance(llm, dict):
                 return self._send_json({"error": "llm 字段必须是对象"}, 400)
@@ -169,11 +230,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json({"ok": True, "llm": _safe_llm_cfg(_load_config())})
         if path not in ("/api/analyze", "/api/followup"):
             return self.send_error(404)
-        length = int(self.headers.get("Content-Length") or 0)
-        try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-        except ValueError:
-            return self._send_json({"error": "请求体不是合法 JSON"}, 400)
+        if not self._authorized("api"):
+            return self._send_json({"error": "需要有效的 API 访问令牌。"}, 401)
+        if not self._rate_allowed():
+            return self._send_json({"error": "请求过于频繁，请稍后再试。"}, 429)
+        payload = self._read_json()
+        if payload is None:
+            return
+        if not _ANALYZE_SLOTS.acquire(blocking=False):
+            return self._send_json({"error": "当前分析任务较多，请稍后重试。"}, 429)
 
         entity = str(payload.get("entity") or "").strip()
         source = str(payload.get("source") or "all").strip()
@@ -181,13 +246,24 @@ class Handler(BaseHTTPRequestHandler):
             recent_days = int(payload.get("recent_days", 30))
         except (TypeError, ValueError):
             recent_days = 30
-        if not entity:
-            return self._send_json({"error": "请填写行业名称"}, 400)
+        if not entity or len(entity) > 120:
+            _ANALYZE_SLOTS.release()
+            return self._send_json({"error": "请填写不超过120个字符的行业或公司名称"}, 400)
         if source not in SOURCES:
+            _ANALYZE_SLOTS.release()
             return self._send_json({"error": f"未知数据源：{source}"}, 400)
+        if source == "search" and not ((_load_config().get("search") or {}).get("endpoint")):
+            _ANALYZE_SLOTS.release()
+            return self._send_json({"error": "search 数据源尚未配置，请先在服务器 config.json 中配置 search.endpoint。"}, 400)
+        if recent_days < 0 or recent_days > 3650:
+            _ANALYZE_SLOTS.release()
+            return self._send_json({"error": "时间范围必须在0至3650天之间"}, 400)
 
         # 进一步讨论：就某行业的具体话题继续做情绪分析
         topic = str(payload.get("topic") or "").strip()
+        if len(topic) > 120:
+            _ANALYZE_SLOTS.release()
+            return self._send_json({"error": "话题长度不能超过120个字符"}, 400)
         cache_key = _cache_key(entity, source, recent_days)
 
         try:
@@ -225,6 +301,8 @@ class Handler(BaseHTTPRequestHandler):
                 markdown = fh.read()
         except Exception as exc:  # noqa: BLE001 —— 面向前端的友好错误
             return self._send_json({"error": str(exc)}, 400)
+        finally:
+            _ANALYZE_SLOTS.release()
 
         return self._send_json({"report": report.to_dict(), "markdown": markdown,
                                 "topic": topic, "from_cache": False})
@@ -232,10 +310,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="哨兵 Sentinel · 网页版")
-    ap.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"), help="监听地址")
+    ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"), help="监听地址")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")),
                     help="监听端口")
     args = ap.parse_args()
+    try:
+        is_loopback = ipaddress.ip_address(args.host).is_loopback
+    except ValueError:
+        is_loopback = args.host.lower() == "localhost"
+    if not is_loopback and (not os.environ.get("SENTINEL_API_TOKEN") or not os.environ.get("SENTINEL_ADMIN_TOKEN")):
+        ap.error("公网监听必须设置 SENTINEL_API_TOKEN 与 SENTINEL_ADMIN_TOKEN 两个环境变量。")
 
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     shown = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host

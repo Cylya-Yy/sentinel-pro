@@ -29,13 +29,10 @@ async function loadMeta() {
   updateHint();
 
   // 目标行业：下拉选项（强化工具属性，避免自由文本出错）
-  const indOpts = (META.industries || [])
-    .map((x) => `<option value="${esc(x)}">${esc(x)}</option>`)
+  $("#industry-options").innerHTML = (META.industries || [])
+    .map((x) => `<option value="${esc(x)}"></option>`)
     .join("");
-  $("#entity").innerHTML = indOpts
-    ? `<optgroup label="常见行业">${indOpts}</optgroup>`
-    : "";
-  $("#entity").addEventListener("change", updateHint);
+  $("#entity").addEventListener("input", updateHint);
   updateHint();
 
   // 快捷选项：常见行业一键切换
@@ -45,18 +42,15 @@ async function loadMeta() {
     .join("");
   $("#chips").querySelectorAll(".chip").forEach((b) =>
     b.addEventListener("click", () => {
-      const opt = [...$("#entity").options].find((o) => o.value === b.dataset.entity);
-      if (opt) {
-        $("#entity").value = b.dataset.entity;
-        updateHint();
-      }
+      $("#entity").value = b.dataset.entity;
+      updateHint();
       run();
     })
   );
 
   // 话题下拉：预设话题（进一步讨论时再用报告提炼的话题补充）
-  $("#topic-input").innerHTML = (META.topics || [])
-    .map((t) => `<option value="${esc(t)}">${esc(t)}</option>`)
+  $("#topic-options").innerHTML = (META.topics || [])
+    .map((t) => `<option value="${esc(t)}"></option>`)
     .join("");
 
   renderLlm(META.llm || {});
@@ -64,11 +58,7 @@ async function loadMeta() {
 
 /* 确保话题选项存在后再选中（报告提炼出的新话题可能不在预设里） */
 function setTopic(t) {
-  const sel = $("#topic-input");
-  if (![...sel.options].some((o) => o.value === t)) {
-    sel.insertAdjacentHTML("beforeend", `<option value="${esc(t)}">${esc(t)}</option>`);
-  }
-  sel.value = t;
+  $("#topic-input").value = t;
 }
 
 /* ---------------- LLM 设置 ---------------- */
@@ -97,7 +87,7 @@ async function saveLlm() {
   try {
     const res = await fetch("/api/config", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Admin-Token": $("#admin-token").value.trim() },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
@@ -167,7 +157,7 @@ async function run() {
   try {
     const res = await fetch("/api/analyze", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-API-Token": $("#api-token").value.trim() },
       body: JSON.stringify({ entity, source, recent_days }),
     });
     const data = await res.json();
@@ -319,7 +309,7 @@ async function followup() {
   try {
     const res = await fetch("/api/followup", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-API-Token": $("#api-token").value.trim() },
       body: JSON.stringify({
         entity: CURRENT.entity,
         source: CURRENT.source,
@@ -386,7 +376,7 @@ function render(r, markdown, host) {
       <div class="grid">
         ${metric("情绪指数", fmtSign(r.sentiment_index), "加权后的总体情绪", scoreCls)}
         ${metric("信号共识度", pct(r.consensus), "越高表示网友判断越一致")}
-        ${metric("结论置信度", pct(r.confidence), "受样本量与噪点影响")}
+        ${metric("证据充分度", pct(r.confidence), "启发式评分，非统计置信度")}
         ${metric("有效样本", r.post_count + " 条", "清洗去重后的讨论量")}
       </div>
     </section>

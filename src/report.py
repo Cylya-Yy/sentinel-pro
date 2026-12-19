@@ -152,6 +152,13 @@ def render_markdown(report: Report) -> str:
         lines.append("- 来源平台样本：" + "、".join(f"{k} {v}条" for k, v in sorted((audit.get('platform_counts') or {}).items())))
         lines.append("- 讨论类型：" + "、".join(f"{k} {v}条" for k, v in sorted((audit.get('evidence_type_counts') or {}).items())))
         lines.append(f"- 明确表达正负立场：{audit.get('directional_count', 0)}条（{audit.get('directional_share', 0):.0%}）")
+        if audit.get("raw_count") is not None:
+            lines.append(f"- 原始采集量：{audit.get('raw_count')}条；跨源重复剔除：{audit.get('duplicates_removed', 0)}条")
+        if audit.get("source_counts"):
+            lines.append("- 子来源采集量：" + "、".join(f"{k} {v}条" for k, v in sorted(audit["source_counts"].items())))
+        if audit.get("failed_sources"):
+            lines.append("- 失败来源：" + "、".join(f"{k}（{v}）" for k, v in sorted(audit["failed_sources"].items())))
+        lines.append("- 注意：不同平台的样本不是统计意义上的独立样本；平台数量不能直接等同于独立证据数量。")
     conc = r.concentration or {}
     if conc.get("concentrated"):
         lines.append(
