@@ -441,6 +441,11 @@ function render(r, markdown, host) {
     </section>
 
     <section class="panel">
+      <h3 class="section-title"><i class="bar"></i>数据来源与样本质量</h3>
+      ${renderSourceAudit(r.source_audit)}
+    </section>
+
+    <section class="panel">
       <h3 class="section-title"><i class="bar"></i>二、情绪结构</h3>
       <div class="stack">
         <span class="s-pos" style="width:${Math.max(r.positive_ratio * 100, 6)}%">${pct(r.positive_ratio)}</span>
@@ -630,6 +635,28 @@ function bindChartTips(host) {
     c.addEventListener("mouseenter", () => show(c));
     c.addEventListener("mouseleave", hide);
   });
+}
+
+
+function renderSourceAudit(audit) {
+  audit = audit || {};
+  const platforms = audit.platform_counts || {};
+  const types = audit.evidence_type_counts || {};
+  const sources = audit.source_counts || {};
+  const failures = audit.failed_sources || {};
+  const rows = (obj) => Object.keys(obj).length
+    ? Object.keys(obj).sort().map((k) => "<li>" + esc(k) + "：" + esc(obj[k]) + "</li>").join("")
+    : "<li>无可用明细</li>";
+  return "<div class=\"grid\">" +
+    metric("采集后样本", audit.raw_count == null ? "—" : audit.raw_count + " 条", "去重前成功采集量") +
+    metric("剔除重复", audit.duplicates_removed == null ? "—" : audit.duplicates_removed + " 条", "跨源完全重复文本") +
+    metric("明确立场", audit.directional_count == null ? "—" : audit.directional_count + " 条", "正面或负面样本") +
+    "</div><div class=\"acc-grid\"><div><h4>平台分布</h4><ul>" + rows(platforms) +
+    "</ul></div><div><h4>讨论类型</h4><ul>" + rows(types) +
+    "</ul></div></div>" +
+    (Object.keys(sources).length ? "<h4>子来源采集量</h4><ul>" + rows(sources) + "</ul>" : "") +
+    (Object.keys(failures).length ? "<h4>失败来源（数据缺口）</h4><ul>" + rows(failures) + "</ul>" : "") +
+    "<p class=\"hint\">平台样本不等于独立证据；媒体报道、普通用户讨论、专业社区讨论与热搜趋势不可视为同质样本。</p>";
 }
 
 function renderConcentration(conc) {

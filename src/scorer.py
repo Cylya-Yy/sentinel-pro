@@ -150,7 +150,7 @@ def _consensus(analyzed: list[AnalyzedPost]) -> float:
     全部一致 -> 1.0，势均力敌 -> 0.5。
     """
     if len(analyzed) < 2:
-        return 0.3
+        return 0.0
     ordered = sorted(analyzed, key=lambda a: a.post.timestamp or "")
     k = max(5, round(len(ordered) * 0.4))
     recent = ordered[-k:]
@@ -234,7 +234,9 @@ def _compose_verdict(sentiment: float, consensus: float, signals: list[SignalSta
     risk = next((s for s in signals if s.key == "risk_hedge"), None)
     if risk and risk.strength >= 0.25:
         parts.append("同时存在风险对冲提示")
-    if consensus >= 0.6:
+    if min(pos_ratio, neg_ratio) >= 0.15 and abs(sentiment) < 0.25:
+        parts.append("正负立场分歧明显")
+    elif consensus >= 0.6:
         parts.append("明确表达立场的讨论较一致")
     return "，".join(parts)
 
@@ -477,8 +479,10 @@ def build_report(entity: str, source: str, analyzed: list[AnalyzedPost],
     platforms = {a.post.platform for a in analyzed if a.post.platform}
     sample_component = min(1.0, len(analyzed) / 80.0)
     source_component = min(1.0, len(platforms) / 3.0)
+    dated_days = len({(a.post.timestamp or "")[:10] for a in analyzed if len((a.post.timestamp or "")) >= 10})
+    time_component = min(1.0, dated_days / 7.0)
     clarity_component = 1.0 - unclear_ratio
-    confidence = round(0.45 * sample_component + 0.30 * source_component + 0.25 * clarity_component, 3)
+    confidence = round(0.40 * sample_component + 0.25 * source_component + 0.20 * time_component + 0.15 * clarity_component, 3)
 
     return Report(
         entity=entity,
@@ -494,7 +498,7 @@ def build_report(entity: str, source: str, analyzed: list[AnalyzedPost],
         verdict=verdict,
         verdict_level=level,
         confidence=confidence,
-        evidence_quality_note="证据充分度评分（启发式），不是统计置信区间或预测概率。评分考虑样本量、来源平台数和方向明确度。",
+        evidence_quality_note="证据充分度评分（启发式），不是统计置信区间或预测概率。评分考虑样本量、来源平台数、时间跨度和方向明确度。",
         source_audit={"platform_counts": dict(Counter(a.post.platform for a in analyzed)), "evidence_type_counts": dict(Counter(a.post.evidence_type for a in analyzed)), "directional_count": directional_count, "directional_share": round(directional_count / total, 3)},
         engine=engine,
         direction_unclear_ratio=round(unclear_ratio, 3),

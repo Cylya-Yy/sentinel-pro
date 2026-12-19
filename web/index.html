@@ -24,6 +24,14 @@
   </header>
 
   <main>
+    <section class="panel security-config">
+      <h3 class="section-title">访问凭证</h3>
+      <div class="query-row">
+        <input id="api-token" type="password" placeholder="API 访问令牌（公网部署时必填）" autocomplete="off">
+        <input id="admin-token" type="password" placeholder="管理员令牌（仅保存服务器配置时需要）" autocomplete="off">
+      </div>
+      <p class="hint">本机访问默认无需令牌；公网部署必须由管理员配置 API 令牌和管理员令牌。</p>
+    </section>
     <section class="panel query">
       <div class="query-row">
         <input id="entity" list="industry-options" title="输入或选择行业/公司" placeholder="输入行业或公司名称，例如半导体、宁德时代" autocomplete="off">
@@ -46,10 +54,6 @@
         <summary>⚙ LLM 语义分析设置 <span id="llm-status" class="llm-badge"></span></summary>
         <p class="hint">启用后，每条帖子可能调用配置的大模型接口；未启用时使用离线规则引擎。公网部署请使用管理员令牌修改配置，建议优先通过服务器环境变量管理密钥。</p>
         <div class="cfg-grid">
-          <label>API 访问令牌</label>
-          <input id="api-token" type="password" placeholder="公网部署时由管理员提供" autocomplete="off">
-          <label>管理员令牌</label>
-          <input id="admin-token" type="password" placeholder="仅修改服务器 LLM 配置时需要" autocomplete="off">
           <label>接口地址</label>
           <input id="llm-base" placeholder="https://api.deepseek.com/v1" autocomplete="off">
           <label>模型</label>
