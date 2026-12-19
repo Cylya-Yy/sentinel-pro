@@ -6,9 +6,9 @@ from src.models import AnalyzedPost, Post
 from src.scorer import _compose_verdict, _consensus
 
 
-def item(text: str, score: float, signals=None, platform="tieba") -> AnalyzedPost:
+def item(text: str, score: float, signals=None, platform="tieba", day="2026-12-18") -> AnalyzedPost:
     post = Post(id=text, platform=platform, author="tester", content=text,
-                timestamp="2026-12-18T10:00:00")
+                timestamp=day + "T10:00:00")
     return AnalyzedPost(post=post, sentiment=score, intensity=abs(score),
                         signals=list(signals or []), matched_keywords=[])
 
@@ -21,13 +21,13 @@ class EvidenceSemanticsTests(unittest.TestCase):
         self.assertNotIn("看法不一", verdict)
 
     def test_neutral_posts_do_not_dilute_directional_consensus(self):
-        rows = [item("看好", 0.6), item("继续看好", 0.7)]
-        rows += [item("客观信息", 0.0) for _ in range(8)]
+        rows = [item("客观信息", 0.0, day="2026-12-10") for _ in range(8)]
+        rows += [item("看好", 0.6, day="2026-12-18"), item("继续看好", 0.7, day="2026-12-19")]
         self.assertEqual(_consensus(rows), 1.0)
 
     def test_opposing_views_are_measured_only_among_directional_posts(self):
-        rows = [item("看好", 0.6), item("看空", -0.6)]
-        rows += [item("客观信息", 0.0) for _ in range(8)]
+        rows = [item("客观信息", 0.0, day="2026-12-10") for _ in range(8)]
+        rows += [item("看好", 0.6, day="2026-12-18"), item("看空", -0.6, day="2026-12-19")]
         self.assertEqual(_consensus(rows), 0.5)
 
     def test_weibo_heat_index_is_not_engagement_weight(self):
