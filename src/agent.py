@@ -124,7 +124,7 @@ def run_investigation(
         positive = sorted((a for a in judged if a.sentiment >= 0.25),
                           key=lambda a: a.post.engagement_score, reverse=True)
         negative = sorted((a for a in judged if a.sentiment <= -0.25),
-                          key=lambda a: a.post.engagement, reverse=True)
+                          key=lambda a: a.post.engagement_score, reverse=True)
         neutral = sum(1 for a in judged if -0.25 < a.sentiment < 0.25)
         results.append({
             **item,

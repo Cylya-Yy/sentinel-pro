@@ -244,7 +244,7 @@ def _compose_verdict(sentiment: float, consensus: float, signals: list[SignalSta
 def _evidence(analyzed: list[AnalyzedPost], sig: list[SignalStat]) -> list[AnalyzedPost]:
     """关键证据链：每个信号各取最强一条，再补足整体高热度代表帖。"""
     picked: dict[str, AnalyzedPost] = {a.post.id: a for a in analyzed
-                                       if a.post.engagement > 0 and abs(a.sentiment) > 0.3}
+                                       if a.post.engagement_score > 0 and abs(a.sentiment) > 0.3}
     seen: set[str] = set()
     chain: list[AnalyzedPost] = []
     for stat in sig:
@@ -253,7 +253,7 @@ def _evidence(analyzed: list[AnalyzedPost], sig: list[SignalStat]) -> list[Analy
             if top.post.id not in seen:
                 chain.append(top)
                 seen.add(top.post.id)
-    for a in sorted(picked.values(), key=lambda x: x.post.engagement, reverse=True):
+    for a in sorted(picked.values(), key=lambda x: x.post.engagement_score, reverse=True):
         if len(chain) >= 8:
             break
         if a.post.id not in seen:
@@ -424,7 +424,7 @@ def _concentration(analyzed: list[AnalyzedPost]) -> dict:
     if len(clustered) <= 400:
         sample = clustered
     else:
-        sample = sorted(clustered, key=lambda a: a.post.engagement, reverse=True)[:400]
+        sample = sorted(clustered, key=lambda a: a.post.engagement_score, reverse=True)[:400]
     dup_posts, largest = _near_dup_stats(sample)
     result["relay_suspect"] = dup_posts >= max(3, int(0.12 * len(sample))) and largest >= 3
     result["relay_posts"] = dup_posts
