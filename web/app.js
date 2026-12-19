@@ -20,6 +20,16 @@ async function loadMeta() {
   const res = await fetch("/api/meta");
   META = await res.json();
 
+  if (META.public_demo) {
+    // Public showcase: no visitor token entry or server-admin settings.
+    document.querySelector(".security-config")?.classList.add("hidden");
+    document.querySelector(".llm-config")?.classList.add("hidden");
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = "公开演示环境：无需访问令牌；每个 IP 每 10 分钟最多 5 次分析请求。";
+    document.querySelector("main")?.prepend(note);
+  }
+
   const sel = $("#source");
   sel.innerHTML = META.sources
     .map((s) => `<option value="${esc(s.key)}">${esc(s.key)} · ${esc(shortDesc(s.desc))}</option>`)
