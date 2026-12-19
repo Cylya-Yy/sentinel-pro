@@ -341,6 +341,65 @@ async function followup() {
   }
 }
 
+
+async function investigate() {
+  if (!CURRENT.entity) {
+    showError("请先完成一次整体分析，再启动自主调查。");
+    return;
+  }
+  const btn = $("#investigate");
+  const host = $("#investigation-result");
+  btn.disabled = true;
+  host.classList.add("hidden");
+  host.innerHTML = "";
+  showStatus();
+  try {
+    const res = await fetch("/api/investigate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Token": $("#api-token").value.trim() },
+      body: JSON.stringify({ entity: CURRENT.entity, source: CURRENT.source, recent_days: CURRENT.recent_days }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "自主调查失败");
+    const r = data.investigation;
+    let html = "<section class=\"panel\"><h2>自主调查结果</h2><p>" + esc(r.conclusion) +
+      "</p><p class=\"hint\">调查数据源：" + esc((r.selected_sources || []).join("、")) +
+      "；新增样本：" + r.total_followup_samples + " 条</p></section>";
+    (r.results || []).forEach((x) => {
+      html += "<section class=\"panel\"><h3>" + esc(x.topic) + " · " +
+        (x.status === "reviewed" ? x.sample_count + " 条新增讨论" : "证据不足") +
+        "</h3><p>核查问题：" + esc(x.question) + "</p><p>情绪指数：" +
+        (x.sentiment_index == null ? "—" : fmtSign(x.sentiment_index)) +
+        "；正面 " + x.positive_count + " / 中性 " + x.neutral_count +
+        " / 负面 " + x.negative_count + "</p><p>来源：" +
+        esc((x.sources || []).join("、") || "无") + "</p>";
+      [["正面证据", x.balanced_positive_evidence], ["负面证据", x.balanced_negative_evidence]].forEach(([title, rows]) => {
+        if (!rows || !rows.length) return;
+        html += "<h4>" + title + "</h4><ul>" + rows.map((e) =>
+          "<li>" + esc(e.platform) + " · " + esc(e.content) + " · " +
+          fmtSign(e.sentiment) + (e.url ? " · <a href=\"" + esc(e.url) +
+          "\" target=\"_blank\" rel=\"noopener\">原文</a>" : "") + "</li>"
+        ).join("") + "</ul>";
+      });
+      if (x.failed_sources && Object.keys(x.failed_sources).length) {
+        html += "<p class=\"hint\">失败来源：" + esc(JSON.stringify(x.failed_sources)) + "</p>";
+      }
+      html += "</section>";
+    });
+    html += "<section class=\"panel\"><b>调查边界</b><ul>" +
+      (r.limitations || []).map((x) => "<li>" + esc(x) + "</li>").join("") +
+      "</ul></section>";
+    host.innerHTML = html;
+    host.classList.remove("hidden");
+    host.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    showError(err.message || String(err));
+  } finally {
+    clearStatus();
+    btn.disabled = false;
+  }
+}
+
 function showError(msg) {
   const el = $("#error");
   el.textContent = "分析未完成：" + msg;
@@ -727,9 +786,7 @@ function renderAccuracy(basis) {
     : "";
 
   return `
-    <p class="hint">每次分析都同步给出引擎的<b>可核对准确率</b>：在人工标注的中文情绪基准集上
-      现场评测（而非无法验证的自我置信度）。基准集：<b>${esc(basis.benchmark || "—")}</b>，共
-      <b>${size}</b> 条，覆盖正面/中性/负面，并含否定、转折、反讽等难例。</p>
+    <p class="hint">以下是内部自建语料上的离线评测，不代表真实互联网生产语料的准确率保证。留出集样本量有限，不能外推到所有行业和平台。基准集：<b>${esc(basis.benchmark || "—")}</b>，共 <b>${size}</b> 条。</p>
     <div class="grid">
       ${metric("方向准确率", pct(acc), `${correct}/${size} · 基准集实测`, acc >= 0.8 ? "pos-text" : "")}
       ${metric("宏平均 F1", Number(f1).toFixed(3), "三分类调和平均")}
@@ -790,6 +847,7 @@ $("#entity").addEventListener("keydown", (e) => {
 });
 $("#source").addEventListener("change", updateHint);
 $("#topic-run").addEventListener("click", followup);
+$("#investigate").addEventListener("click", investigate);
 $("#topic-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter") followup();
 });

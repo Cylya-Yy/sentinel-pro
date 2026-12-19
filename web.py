@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from main import _SOURCE_DESC  # noqa: E402  —— 复用命令行里的数据源说明
 from src.collectors import SOURCES  # noqa: E402
 from src.pipeline import DEFAULT_OUT, run, run_followup  # noqa: E402
+from src.agent import run_investigation  # noqa: E402
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 _STATIC = {
@@ -228,7 +229,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json({"error": "llm 字段必须是对象"}, 400)
             _save_llm_settings(llm)
             return self._send_json({"ok": True, "llm": _safe_llm_cfg(_load_config())})
-        if path not in ("/api/analyze", "/api/followup"):
+        if path not in ("/api/analyze", "/api/followup", "/api/investigate"):
             return self.send_error(404)
         if not self._authorized("api"):
             return self._send_json({"error": "需要有效的 API 访问令牌。"}, 401)
@@ -267,6 +268,13 @@ class Handler(BaseHTTPRequestHandler):
         cache_key = _cache_key(entity, source, recent_days)
 
         try:
+            if path == "/api/investigate":
+                analyzed = _ANALYZED_CACHE.get(cache_key)
+                if not analyzed:
+                    return self._send_json({"error": "请先完成一次整体分析，再启动自主调查。"}, 409)
+                investigation = run_investigation(
+                    entity, analyzed, source=source, config=_load_config(), recent_days=recent_days)
+                return self._send_json({"investigation": investigation})
             if path == "/api/followup":
                 if not topic:
                     return self._send_json({"error": "请输入要深入分析的事件或话题"}, 400)
