@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import math
 from collections import Counter
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlparse
@@ -28,8 +29,10 @@ def _now_iso() -> str:
 
 
 def _weight(ap: AnalyzedPost) -> float:
-    """互动热度权重，加 1 作为基线，避免零热度帖子被完全忽略。"""
-    return ap.post.engagement + 1.0
+    """跨平台保守权重：只使用真实互动计数并对数压缩，防止单一平台支配指数。"""
+    if getattr(ap.post, "engagement_kind", "count") != "count":
+        return 1.0
+    return 1.0 + max(0.0, min(1.0, float(getattr(ap.post, "engagement_score", 0.5))))
 
 
 def _sentiment_index(items: list[AnalyzedPost]) -> float:
@@ -55,7 +58,7 @@ def _signal_stats(analyzed: list[AnalyzedPost]) -> list[SignalStat]:
             continue
         weighted = sum(_weight(a) for a in hit)
         avg_sent = sum(a.sentiment * _weight(a) for a in hit) / weighted
-        top = sorted(hit, key=lambda a: a.post.engagement, reverse=True)[:3]
+        top = sorted(hit, key=lambda a: a.post.engagement_score, reverse=True)[:3]
         stats.append(SignalStat(
             key=key,
             name=meta["name"],
@@ -147,14 +150,17 @@ def _consensus(analyzed: list[AnalyzedPost]) -> float:
     全部一致 -> 1.0，势均力敌 -> 0.5。
     """
     if len(analyzed) < 2:
-        return 0.3
+        return 0.0
     ordered = sorted(analyzed, key=lambda a: a.post.timestamp or "")
     k = max(5, round(len(ordered) * 0.4))
     recent = ordered[-k:]
-    pos = sum(1 for a in recent if a.sentiment >= 0.25)
-    neg = sum(1 for a in recent if a.sentiment <= -0.25)
-    dominant = max(pos, neg)
-    return round(min(1.0, dominant / len(recent)), 3)
+    directional = [a for a in recent if a.sentiment >= 0.25 or a.sentiment <= -0.25]
+    # Neutral/unclear posts do not dilute directional consensus or create false disagreement.
+    if len(directional) < 2:
+        return 0.0
+    pos = sum(1 for a in directional if a.sentiment >= 0.25)
+    neg = sum(1 for a in directional if a.sentiment <= -0.25)
+    return round(max(pos, neg) / len(directional), 3)
 
 
 def _decide(sentiment: float, consensus: float, sig: dict[str, SignalStat],
@@ -228,17 +234,17 @@ def _compose_verdict(sentiment: float, consensus: float, signals: list[SignalSta
     risk = next((s for s in signals if s.key == "risk_hedge"), None)
     if risk and risk.strength >= 0.25:
         parts.append("同时存在风险对冲提示")
-    if consensus >= 0.6:
-        parts.append("网络判断较一致")
-    elif consensus <= 0.35:
-        parts.append("各方看法不一")
+    if min(pos_ratio, neg_ratio) >= 0.15 and abs(sentiment) < 0.25:
+        parts.append("正负立场分歧明显")
+    elif consensus >= 0.6:
+        parts.append("明确表达立场的讨论较一致")
     return "，".join(parts)
 
 
 def _evidence(analyzed: list[AnalyzedPost], sig: list[SignalStat]) -> list[AnalyzedPost]:
     """关键证据链：每个信号各取最强一条，再补足整体高热度代表帖。"""
     picked: dict[str, AnalyzedPost] = {a.post.id: a for a in analyzed
-                                       if a.post.engagement > 0 and abs(a.sentiment) > 0.3}
+                                       if a.post.engagement_score > 0 and abs(a.sentiment) > 0.3}
     seen: set[str] = set()
     chain: list[AnalyzedPost] = []
     for stat in sig:
@@ -247,7 +253,7 @@ def _evidence(analyzed: list[AnalyzedPost], sig: list[SignalStat]) -> list[Analy
             if top.post.id not in seen:
                 chain.append(top)
                 seen.add(top.post.id)
-    for a in sorted(picked.values(), key=lambda x: x.post.engagement, reverse=True):
+    for a in sorted(picked.values(), key=lambda x: x.post.engagement_score, reverse=True):
         if len(chain) >= 8:
             break
         if a.post.id not in seen:
@@ -418,7 +424,7 @@ def _concentration(analyzed: list[AnalyzedPost]) -> dict:
     if len(clustered) <= 400:
         sample = clustered
     else:
-        sample = sorted(clustered, key=lambda a: a.post.engagement, reverse=True)[:400]
+        sample = sorted(clustered, key=lambda a: a.post.engagement_score, reverse=True)[:400]
     dup_posts, largest = _near_dup_stats(sample)
     result["relay_suspect"] = dup_posts >= max(3, int(0.12 * len(sample))) and largest >= 3
     result["relay_posts"] = dup_posts
@@ -464,10 +470,19 @@ def build_report(entity: str, source: str, analyzed: list[AnalyzedPost],
     signals = _signal_stats(analyzed)
     sig_map = {s.key: s for s in signals}
     consensus = _consensus(analyzed)
-    level, confidence = _decide(
+    level, _rule_score = _decide(
         sentiment_index, consensus, sig_map, positive_ratio, negative_ratio, neutral_ratio)
+    directional_count = sum(1 for a in analyzed if a.sentiment >= 0.25 or a.sentiment <= -0.25)
     verdict = _compose_verdict(
         sentiment_index, consensus, signals, positive_ratio, negative_ratio)
+    # Heuristic evidence sufficiency score, not a calibrated statistical confidence interval.
+    platforms = {a.post.platform for a in analyzed if a.post.platform}
+    sample_component = min(1.0, len(analyzed) / 80.0)
+    source_component = min(1.0, len(platforms) / 3.0)
+    dated_days = len({(a.post.timestamp or "")[:10] for a in analyzed if len((a.post.timestamp or "")) >= 10})
+    time_component = min(1.0, dated_days / 7.0)
+    clarity_component = 1.0 - unclear_ratio
+    confidence = round(0.40 * sample_component + 0.25 * source_component + 0.20 * time_component + 0.15 * clarity_component, 3)
 
     return Report(
         entity=entity,
@@ -483,6 +498,8 @@ def build_report(entity: str, source: str, analyzed: list[AnalyzedPost],
         verdict=verdict,
         verdict_level=level,
         confidence=confidence,
+        evidence_quality_note="证据充分度评分（启发式），不是统计置信区间或预测概率。评分考虑样本量、来源平台数、时间跨度和方向明确度。",
+        source_audit={"platform_counts": dict(Counter(a.post.platform for a in analyzed)), "evidence_type_counts": dict(Counter(a.post.evidence_type for a in analyzed)), "directional_count": directional_count, "directional_share": round(directional_count / total, 3)},
         engine=engine,
         direction_unclear_ratio=round(unclear_ratio, 3),
         signals=signals,

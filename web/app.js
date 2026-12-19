@@ -29,13 +29,10 @@ async function loadMeta() {
   updateHint();
 
   // 目标行业：下拉选项（强化工具属性，避免自由文本出错）
-  const indOpts = (META.industries || [])
-    .map((x) => `<option value="${esc(x)}">${esc(x)}</option>`)
+  $("#industry-options").innerHTML = (META.industries || [])
+    .map((x) => `<option value="${esc(x)}"></option>`)
     .join("");
-  $("#entity").innerHTML = indOpts
-    ? `<optgroup label="常见行业">${indOpts}</optgroup>`
-    : "";
-  $("#entity").addEventListener("change", updateHint);
+  $("#entity").addEventListener("input", updateHint);
   updateHint();
 
   // 快捷选项：常见行业一键切换
@@ -45,18 +42,15 @@ async function loadMeta() {
     .join("");
   $("#chips").querySelectorAll(".chip").forEach((b) =>
     b.addEventListener("click", () => {
-      const opt = [...$("#entity").options].find((o) => o.value === b.dataset.entity);
-      if (opt) {
-        $("#entity").value = b.dataset.entity;
-        updateHint();
-      }
+      $("#entity").value = b.dataset.entity;
+      updateHint();
       run();
     })
   );
 
   // 话题下拉：预设话题（进一步讨论时再用报告提炼的话题补充）
-  $("#topic-input").innerHTML = (META.topics || [])
-    .map((t) => `<option value="${esc(t)}">${esc(t)}</option>`)
+  $("#topic-options").innerHTML = (META.topics || [])
+    .map((t) => `<option value="${esc(t)}"></option>`)
     .join("");
 
   renderLlm(META.llm || {});
@@ -64,11 +58,7 @@ async function loadMeta() {
 
 /* 确保话题选项存在后再选中（报告提炼出的新话题可能不在预设里） */
 function setTopic(t) {
-  const sel = $("#topic-input");
-  if (![...sel.options].some((o) => o.value === t)) {
-    sel.insertAdjacentHTML("beforeend", `<option value="${esc(t)}">${esc(t)}</option>`);
-  }
-  sel.value = t;
+  $("#topic-input").value = t;
 }
 
 /* ---------------- LLM 设置 ---------------- */
@@ -97,7 +87,7 @@ async function saveLlm() {
   try {
     const res = await fetch("/api/config", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Admin-Token": $("#admin-token").value.trim() },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
@@ -167,7 +157,7 @@ async function run() {
   try {
     const res = await fetch("/api/analyze", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-API-Token": $("#api-token").value.trim() },
       body: JSON.stringify({ entity, source, recent_days }),
     });
     const data = await res.json();
@@ -319,7 +309,7 @@ async function followup() {
   try {
     const res = await fetch("/api/followup", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-API-Token": $("#api-token").value.trim() },
       body: JSON.stringify({
         entity: CURRENT.entity,
         source: CURRENT.source,
@@ -347,6 +337,65 @@ async function followup() {
     clearStatus();
     showError(err.message || String(err));
   } finally {
+    btn.disabled = false;
+  }
+}
+
+
+async function investigate() {
+  if (!CURRENT.entity) {
+    showError("请先完成一次整体分析，再启动自主调查。");
+    return;
+  }
+  const btn = $("#investigate");
+  const host = $("#investigation-result");
+  btn.disabled = true;
+  host.classList.add("hidden");
+  host.innerHTML = "";
+  showStatus();
+  try {
+    const res = await fetch("/api/investigate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Token": $("#api-token").value.trim() },
+      body: JSON.stringify({ entity: CURRENT.entity, source: CURRENT.source, recent_days: CURRENT.recent_days }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "自主调查失败");
+    const r = data.investigation;
+    let html = "<section class=\"panel\"><h2>自主调查结果</h2><p>" + esc(r.conclusion) +
+      "</p><p class=\"hint\">调查数据源：" + esc((r.selected_sources || []).join("、")) +
+      "；新增样本：" + r.total_followup_samples + " 条</p></section>";
+    (r.results || []).forEach((x) => {
+      html += "<section class=\"panel\"><h3>" + esc(x.topic) + " · " +
+        (x.status === "reviewed" ? x.sample_count + " 条新增讨论" : "证据不足") +
+        "</h3><p>核查问题：" + esc(x.question) + "</p><p>情绪指数：" +
+        (x.sentiment_index == null ? "—" : fmtSign(x.sentiment_index)) +
+        "；正面 " + x.positive_count + " / 中性 " + x.neutral_count +
+        " / 负面 " + x.negative_count + "</p><p>来源：" +
+        esc((x.sources || []).join("、") || "无") + "</p>";
+      [["正面证据", x.balanced_positive_evidence], ["负面证据", x.balanced_negative_evidence]].forEach(([title, rows]) => {
+        if (!rows || !rows.length) return;
+        html += "<h4>" + title + "</h4><ul>" + rows.map((e) =>
+          "<li>" + esc(e.platform) + " · " + esc(e.content) + " · " +
+          fmtSign(e.sentiment) + (e.url ? " · <a href=\"" + esc(e.url) +
+          "\" target=\"_blank\" rel=\"noopener\">原文</a>" : "") + "</li>"
+        ).join("") + "</ul>";
+      });
+      if (x.failed_sources && Object.keys(x.failed_sources).length) {
+        html += "<p class=\"hint\">失败来源：" + esc(JSON.stringify(x.failed_sources)) + "</p>";
+      }
+      html += "</section>";
+    });
+    html += "<section class=\"panel\"><b>调查边界</b><ul>" +
+      (r.limitations || []).map((x) => "<li>" + esc(x) + "</li>").join("") +
+      "</ul></section>";
+    host.innerHTML = html;
+    host.classList.remove("hidden");
+    host.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    showError(err.message || String(err));
+  } finally {
+    clearStatus();
     btn.disabled = false;
   }
 }
@@ -386,9 +435,14 @@ function render(r, markdown, host) {
       <div class="grid">
         ${metric("情绪指数", fmtSign(r.sentiment_index), "加权后的总体情绪", scoreCls)}
         ${metric("信号共识度", pct(r.consensus), "越高表示网友判断越一致")}
-        ${metric("结论置信度", pct(r.confidence), "受样本量与噪点影响")}
+        ${metric("证据充分度", pct(r.confidence), "启发式评分，非统计置信度")}
         ${metric("有效样本", r.post_count + " 条", "清洗去重后的讨论量")}
       </div>
+    </section>
+
+    <section class="panel">
+      <h3 class="section-title"><i class="bar"></i>数据来源与样本质量</h3>
+      ${renderSourceAudit(r.source_audit)}
     </section>
 
     <section class="panel">
@@ -583,6 +637,28 @@ function bindChartTips(host) {
   });
 }
 
+
+function renderSourceAudit(audit) {
+  audit = audit || {};
+  const platforms = audit.platform_counts || {};
+  const types = audit.evidence_type_counts || {};
+  const sources = audit.source_counts || {};
+  const failures = audit.failed_sources || {};
+  const rows = (obj) => Object.keys(obj).length
+    ? Object.keys(obj).sort().map((k) => "<li>" + esc(k) + "：" + esc(obj[k]) + "</li>").join("")
+    : "<li>无可用明细</li>";
+  return "<div class=\"grid\">" +
+    metric("采集后样本", audit.raw_count == null ? "—" : audit.raw_count + " 条", "去重前成功采集量") +
+    metric("剔除重复", audit.duplicates_removed == null ? "—" : audit.duplicates_removed + " 条", "跨源完全或高度相似文本") +
+    metric("明确立场", audit.directional_count == null ? "—" : audit.directional_count + " 条", "正面或负面样本") +
+    "</div><div class=\"acc-grid\"><div><h4>平台分布</h4><ul>" + rows(platforms) +
+    "</ul></div><div><h4>讨论类型</h4><ul>" + rows(types) +
+    "</ul></div></div>" +
+    (Object.keys(sources).length ? "<h4>子来源采集量</h4><ul>" + rows(sources) + "</ul>" : "") +
+    (Object.keys(failures).length ? "<h4>失败来源（数据缺口）</h4><ul>" + rows(failures) + "</ul>" : "") +
+    "<p class=\"hint\">平台样本不等于独立证据；媒体报道、普通用户讨论、专业社区讨论与热搜趋势不可视为同质样本。</p>";
+}
+
 function renderConcentration(conc) {
   conc = conc || {};
   if (!conc.concentrated) {
@@ -627,7 +703,7 @@ function renderEvidence(items) {
           <span class="tag">${esc(p.platform || "")}</span>
           <span>${esc(p.author || "")}</span>
           <span>${esc((p.timestamp || "").slice(0, 16).replace("T", " "))}</span>
-          <span>👍 ${p.likes || 0} · 💬 ${p.comments || 0}</span>
+          <span>👍 ${p.likes || 0} · 💬 ${p.comments || 0}${p.heat_index ? ` · 热度 ${p.heat_index}` : ""}</span>
           <span class="${cls}-text">${sent}</span>${link}
         </div>
         ${signals || kw ? `<div class="c-tags">${signals}${kw}</div>` : ""}
@@ -668,7 +744,7 @@ function renderAccuracy(basis) {
     ? metric(
         "对照基线 SnowNLP",
         pct(bg.sign_accuracy || 0),
-        `${bg.correct || 0}/${bg.size} · 星标最高中文情感库`,
+        `${bg.correct || 0}/${bg.size} · 开源中文情感对照库`,
         ""
       )
     : "";
@@ -730,16 +806,12 @@ function renderAccuracy(basis) {
                 <td>${pct(bg.sign_accuracy || 0)}（${bg.correct || 0}/${bg.size}）</td><td>${baseHo}</td></tr>
           </tbody>
         </table>
-        <p class="hint">SnowNLP 是 GitHub 上星标最高的中文情感库之一（已整包内置、离线运行），
-          但其模型基于<b>电商评论语料</b>训练，未覆盖金融/行业语境（政策解读、资本动作、反讽、权威接触），
-          故在同一基准集上明显落后——这正是本项目「内置对照基线 + 自研可解释引擎」的理由。</p>
+        <p class="hint">该对照仅用于展示本项目内部自建语料上的相对表现。不同模型的训练数据、标签定义与适用领域可能不同，不能据此推断其在所有真实任务中都较差。</p>
       </div>`
     : "";
 
   return `
-    <p class="hint">每次分析都同步给出引擎的<b>可核对准确率</b>：在人工标注的中文情绪基准集上
-      现场评测（而非无法验证的自我置信度）。基准集：<b>${esc(basis.benchmark || "—")}</b>，共
-      <b>${size}</b> 条，覆盖正面/中性/负面，并含否定、转折、反讽等难例。</p>
+    <p class="hint">以下是内部自建语料上的离线评测，不代表真实互联网生产语料的准确率保证。留出集样本量有限，不能外推到所有行业和平台。基准集：<b>${esc(basis.benchmark || "—")}</b>，共 <b>${size}</b> 条。</p>
     <div class="grid">
       ${metric("方向准确率", pct(acc), `${correct}/${size} · 基准集实测`, acc >= 0.8 ? "pos-text" : "")}
       ${metric("宏平均 F1", Number(f1).toFixed(3), "三分类调和平均")}
@@ -800,6 +872,7 @@ $("#entity").addEventListener("keydown", (e) => {
 });
 $("#source").addEventListener("change", updateHint);
 $("#topic-run").addEventListener("click", followup);
+$("#investigate").addEventListener("click", investigate);
 $("#topic-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter") followup();
 });

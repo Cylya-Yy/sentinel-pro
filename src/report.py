@@ -45,8 +45,7 @@ def _accuracy_lines(basis: dict) -> list[str]:
     f1 = basis.get("macro_f1", 0.0)
     correct = round(acc * size)
     lines: list[str] = []
-    lines.append("> 每次分析都同步给出引擎的**可核对准确率**：在人工标注的中文情绪基准集上"
-                 "现场评测，而非无法验证的自我置信度。")
+    lines.append("> 下列指标是**内部自建语料评测结果**，用于比较版本与发现错误；不能解释为真实互联网语料上的准确率保证。")
     lines.append("")
     lines.append(f"> 基准集：**{basis.get('benchmark', '—')}**，共 **{size}** 条"
                  f"（覆盖正面/中性/负面，并含否定、转折、反讽等难例）。")
@@ -61,10 +60,10 @@ def _accuracy_lines(basis: dict) -> list[str]:
         ho_size = ho.get("size", 0)
         ho_acc = ho.get("sign_accuracy", 0.0)
         ho_correct = ho.get("correct", round(ho_acc * ho_size))
-        lines.append(f"> **留出集（未参与调优，用于检验泛化）：**方向准确率 "
+        lines.append(f"> **内部留出集（未参与调优，样本量有限）：**方向准确率 "
                      f"**{ho_acc:.1%}**（{ho_correct}/{ho_size}），"
                      f"宏平均 F1 **{ho.get('macro_f1', 0):.3f}**。"
-                     "基准集专用于调优与回归，留出集独立检验，避免「只对调优集准」。")
+                     "该结果只说明在这批内部留出样本上的表现，不能外推到所有行业、平台或真实生产数据。")
         lines.append("")
     base = basis.get("baseline") or {}
     if base.get("gold"):
@@ -75,10 +74,7 @@ def _accuracy_lines(basis: dict) -> list[str]:
         base_gold = f"{bg.get('sign_accuracy', 0):.1%}（{bg.get('correct', 0)}/{bg.get('size', 0)}）"
         base_ho = (f"{bh.get('sign_accuracy', 0):.1%}（{bh.get('correct', 0)}/{bh.get('size', 0)}）"
                    if bh else "—")
-        lines.append(f"> **第三方对照基线（{base.get('name', 'SnowNLP')}）**：SnowNLP 是 GitHub 上星标最高的"
-                     "中文情感库之一，已整包内置；但其模型基于**电商评论语料**训练，未覆盖"
-                     "金融/行业语境（政策解读、资本动作、反讽、权威接触等），因此在同一基准集上明显落后——"
-                     "这正是本项目「内置对照基线 + 自研可解释引擎」的核心理由。")
+        lines.append(f"> **第三方对照基线（{base.get('name', 'SnowNLP')}）**：该对照仅用于展示本项目内部自建语料上的相对表现。不同模型的训练数据、标签定义与适用领域可能不同，不能据此推断其在所有真实任务中都较差。")
         lines.append("")
         lines.append("| 引擎 | 基准集方向准确率 | 留出集方向准确率 |")
         lines.append("| --- | --- | --- |")
@@ -144,8 +140,22 @@ def render_markdown(report: Report) -> str:
     lines.append(f"**{_LEVEL_BADGE.get(r.verdict_level, r.verdict_level)}　{r.verdict}**")
     lines.append("")
     lines.append(f"- 情绪指数：**{r.sentiment_index:+.2f}**（区间 -1 ~ +1）　{_bar(r.sentiment_index)}")
-    lines.append(f"- 信号共识度：**{r.consensus:.0%}**（越高表示网友判断越一致）")
-    lines.append(f"- 结论置信度：**{r.confidence:.0%}**")
+    lines.append(f"- 方向共识度：**{r.consensus:.0%}**（仅在近期明确表达正负立场的讨论中计算；立场样本不足时记为0）")
+    lines.append(f"- 证据充分度评分：**{r.confidence:.0%}**（启发式评分，非统计置信度）")
+    if r.evidence_quality_note:
+        lines.append(f"- 评分口径：{r.evidence_quality_note}")
+    audit = r.source_audit or {}
+    if audit:
+        lines.append("- 来源平台样本：" + "、".join(f"{k} {v}条" for k, v in sorted((audit.get('platform_counts') or {}).items())))
+        lines.append("- 讨论类型：" + "、".join(f"{k} {v}条" for k, v in sorted((audit.get('evidence_type_counts') or {}).items())))
+        lines.append(f"- 明确表达正负立场：{audit.get('directional_count', 0)}条（{audit.get('directional_share', 0):.0%}）")
+        if audit.get("raw_count") is not None:
+            lines.append(f"- 原始采集量：{audit.get('raw_count')}条；跨源重复剔除：{audit.get('duplicates_removed', 0)}条")
+        if audit.get("source_counts"):
+            lines.append("- 子来源采集量：" + "、".join(f"{k} {v}条" for k, v in sorted(audit["source_counts"].items())))
+        if audit.get("failed_sources"):
+            lines.append("- 失败来源：" + "、".join(f"{k}（{v}）" for k, v in sorted(audit["failed_sources"].items())))
+        lines.append("- 注意：不同平台的样本不是统计意义上的独立样本；平台数量不能直接等同于独立证据数量。")
     conc = r.concentration or {}
     if conc.get("concentrated"):
         lines.append(

@@ -24,9 +24,18 @@
   </header>
 
   <main>
+    <section class="panel security-config">
+      <h3 class="section-title">访问凭证</h3>
+      <div class="query-row">
+        <input id="api-token" type="password" placeholder="API 访问令牌（公网部署时必填）" autocomplete="off">
+        <input id="admin-token" type="password" placeholder="管理员令牌（仅保存服务器配置时需要）" autocomplete="off">
+      </div>
+      <p class="hint">本机访问默认无需令牌；公网部署必须由管理员配置 API 令牌和管理员令牌。</p>
+    </section>
     <section class="panel query">
       <div class="query-row">
-        <select id="entity" title="选择目标行业"></select>
+        <input id="entity" list="industry-options" title="输入或选择行业/公司" placeholder="输入行业或公司名称，例如半导体、宁德时代" autocomplete="off">
+        <datalist id="industry-options"></datalist>
         <select id="source" title="数据源"></select>
         <select id="recent" title="时间范围">
           <option value="7">近 7 天</option>
@@ -43,7 +52,7 @@
     <section class="panel llm-config">
       <details id="llm-details">
         <summary>⚙ LLM 语义分析设置 <span id="llm-status" class="llm-badge"></span></summary>
-        <p class="hint">开启后，每条帖子都会调用大模型做语义级情绪判定（应对新闻标题、反讽、长尾表达等规则库覆盖不到的情况）。留空则退回离线规则库。支持任意 OpenAI 兼容接口。</p>
+        <p class="hint">启用后，每条帖子可能调用配置的大模型接口；未启用时使用离线规则引擎。公网部署请使用管理员令牌修改配置，建议优先通过服务器环境变量管理密钥。</p>
         <div class="cfg-grid">
           <label>接口地址</label>
           <input id="llm-base" placeholder="https://api.deepseek.com/v1" autocomplete="off">
@@ -69,8 +78,10 @@
       <h3 class="section-title"><i class="bar"></i>进一步讨论 · 聚焦具体话题</h3>
       <p class="hint">已完成上方的整体情绪分析。可从下方选择一个话题（或点击快捷选项），智能体将只针对这些讨论重新计算情绪与信号，并与整体情绪做对比。</p>
       <div class="query-row">
-        <select id="topic-input" title="选择要深入分析的话题"></select>
+        <input id="topic-input" list="topic-options" title="输入或选择要深入分析的话题" placeholder="输入具体事件或关键词">
+        <datalist id="topic-options"></datalist>
         <button id="topic-run" class="primary">继续分析情绪</button>
+        <button id="investigate" class="primary">启动自主调查</button>
       </div>
       <div class="chips" id="topic-chips"></div>
       <div class="history hidden" id="topic-history-wrap">
@@ -80,6 +91,7 @@
     </section>
 
     <section id="followup-result" class="hidden"></section>
+    <section id="investigation-result" class="hidden"></section>
   </main>
 
   <footer class="foot">

@@ -110,6 +110,33 @@ def filter_noise(posts: list[Post], entity: str) -> list[Post]:
     return out
 
 
+def normalize_engagement(posts: list[Post]) -> list[Post]:
+    """按平台内部互动量计算分位数，避免跨平台直接比较原始点赞/评论数。"""
+    groups: dict[str, list[Post]] = {}
+    for post in posts:
+        if getattr(post, "engagement_kind", "count") == "count":
+            groups.setdefault(post.platform or "unknown", []).append(post)
+        else:
+            post.engagement_score = 0.5
+    for group in groups.values():
+        ordered = sorted(group, key=lambda p: p.engagement)
+        n = len(ordered)
+        if n == 1:
+            ordered[0].engagement_score = 0.5
+            continue
+        start = 0
+        while start < n:
+            end = start
+            value = ordered[start].engagement
+            while end + 1 < n and ordered[end + 1].engagement == value:
+                end += 1
+            percentile = ((start + end) / 2) / (n - 1)
+            for post in ordered[start:end + 1]:
+                post.engagement_score = round(percentile, 4)
+            start = end + 1
+    return posts
+
+
 def filter_recent(posts: list[Post], days: int) -> list[Post]:
     """只保留最近 days 天（含今天）的讨论；days<=0 表示不限时间。
 
@@ -210,6 +237,7 @@ def run(entity: str, source: str = "sample", config: dict[str, Any] | None = Non
             raise ValueError(f"未找到与话题「{topic}」相关的讨论，"
                              f"可换用更常见的关键词（多个关键词用空格分隔）。")
 
+    normalize_engagement(posts)
     if verbose:
         print("[3/5] 分析（情绪 + 信号）…")
     analyzer = build_analyzer(config, verbose=verbose)
@@ -244,6 +272,13 @@ def run(entity: str, source: str = "sample", config: dict[str, Any] | None = Non
 
     used = getattr(collector, "used", None)
     if used:
+        report.source_audit.update({
+            "source_counts": getattr(collector, "source_counts", {}),
+            "raw_count": getattr(collector, "raw_count", len(raw_posts)),
+            "duplicates_removed": getattr(collector, "duplicates_removed", 0),
+            "failed_sources": getattr(collector, "failed", {}),
+        })
+        report.source_audit["collection_coverage_note"] = "多源采集成功与失败情况见本节；平台数量不等于独立证据数量。"
         report.source_detail = " / ".join(used)
         failed = getattr(collector, "failed", {}) or {}
         if failed and verbose:

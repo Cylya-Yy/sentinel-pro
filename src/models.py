@@ -21,6 +21,23 @@ class Post:
     comments: int = 0
     reposts: int = 0
     url: str = ""
+    evidence_type: str = "auto"  # user_discussion / professional_discussion / media / trend
+    engagement_kind: str = "auto"  # count / none / heat_index
+    heat_index: int = 0  # 平台热度指标，仅展示，不参与跨平台互动权重
+    engagement_score: float = 0.5  # 本平台内互动分位数，跨平台可比较（0~1）
+
+    def __post_init__(self) -> None:
+        if self.evidence_type == "auto":
+            if self.platform in {"news", "bing", "web", "ths"}:
+                self.evidence_type = "media"
+            elif self.platform in {"juejin", "csdn", "hn"}:
+                self.evidence_type = "professional_discussion"
+            elif self.platform == "weibo":
+                self.evidence_type = "trend"
+            else:
+                self.evidence_type = "user_discussion"
+        if self.engagement_kind == "auto":
+            self.engagement_kind = "none" if self.platform in {"news", "bing", "web", "ths", "weibo"} else "count"
 
     @property
     def engagement(self) -> int:
@@ -90,7 +107,9 @@ class Report:
     # 结论
     verdict: str                      # 结论等级
     verdict_level: str                # safe/watch/warning
-    confidence: float                 # 0 ~ 1
+    confidence: float                 # 0 ~ 1，启发式证据充分度评分（非统计置信度）
+    evidence_quality_note: str = ""
+    source_audit: dict[str, Any] = field(default_factory=dict)
 
     source_detail: str = ""           # 多源场景下的来源明细（如 "news / bing / guba"）
     engine: str = ""                  # 分析引擎：rule（离线规则库）/ llm（语义增强）
