@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: sentinel-pro
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "10000"
+      - key: SENTINEL_PUBLIC_DEMO
+        value: "true"
+      - key: SENTINEL_ADMIN_TOKEN
+        generateValue: true
